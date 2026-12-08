@@ -1,6 +1,6 @@
-package com.begdebekir.burp.uploadbreaker;
+package io.github.begdebekir.burp.uploadbreaker;
 
-import com.begdebekir.burp.test.T;
+import io.github.begdebekir.burp.test.T;
 
 import java.util.List;
 import java.util.Set;

@@ -1,4 +1,4 @@
-package com.begdebekir.burp.uploadbreaker;
+package io.github.begdebekir.burp.uploadbreaker;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
