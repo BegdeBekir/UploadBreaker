@@ -62,6 +62,8 @@ public class UploadBreakerExtension implements BurpExtension {
     private JLabel status;
     private final Map<UploadLogic.Kind, JCheckBox> kindBoxes = new EnumMap<>(UploadLogic.Kind.class);
     private volatile HttpRequestResponse loaded;
+    private JCheckBox oobBox;
+    private volatile burp.api.montoya.collaborator.CollaboratorClient collab;
     private volatile boolean stop;
     private final AtomicInteger n = new AtomicInteger();
 
@@ -93,6 +95,10 @@ public class UploadBreakerExtension implements BurpExtension {
             kindBoxes.put(k, cb);
             kinds.add(cb);
         }
+        oobBox = new JCheckBox("parser probes: XXE / SSRF via SVG, XML, DOCX, XLSX (Collaborator)", Ui.prefBool(api, "ub.oob", true));
+        oobBox.setToolTipText("Uploads files that only call back when the server parses them (external entities, external images). Needs Burp Collaborator.");
+        oobBox.addActionListener(e -> Ui.savePrefBool(api, "ub.oob", oobBox.isSelected()));
+        kinds.add(oobBox);
         JButton start = Ui.button("Start attack", e -> {
             HttpRequestResponse rr = loaded;
             if (rr == null) { status.setText("Load a multipart upload request first."); return; }
@@ -229,6 +235,99 @@ public class UploadBreakerExtension implements BurpExtension {
             if (delayMs > 0) Workers.sleep(delayMs);
         }
         api.logging().logToOutput("UploadBreaker: " + done + " variants against " + req.url() + " — " + rce + " executed, " + xss + " stored XSS. Marker token: " + token);
+        if (!stop && oobBox != null && oobBox.isSelected()) {
+            Ui.later(() -> status.setText("Running out-of-band parser probes (Collaborator)…"));
+            List<AuditIssue> found = oob(req, part, r -> Net.send(api, r));
+            for (AuditIssue i : found) try { api.siteMap().add(i); } catch (Exception ignored) { /* Community edition */ }
+            int f = found.size();
+            Ui.later(() -> status.setText("Done — " + f + " parser callback(s) (XXE / SSRF) on top of the bypass results."));
+        }
+    }
+
+    private burp.api.montoya.collaborator.CollaboratorClient collab() {
+        if (collab == null) {
+            synchronized (this) {
+                if (collab == null) {
+                    try {
+                        collab = api.collaborator().createClient();
+                    } catch (Exception e) {
+                        api.logging().logToOutput("UploadBreaker: Burp Collaborator not available (" + e.getMessage() + "); parser probes skipped.");
+                    }
+                }
+            }
+        }
+        return collab;
+    }
+
+    /**
+     * Uploads files that call a Collaborator host only when the server parses them (XXE in SVG / XML / DOCX / XLSX,
+     * external images in SVG), then polls for interactions. Each probe has its own payload, so a callback names the parser.
+     */
+    List<AuditIssue> oob(HttpRequest req, UploadLogic.FilePart part, Function<HttpRequest, HttpRequestResponse> send) {
+        List<AuditIssue> issues = new ArrayList<>();
+        var client = collab();
+        if (client == null) return issues;
+        List<UploadLogic.OobVariant> vs;
+        try {
+            vs = UploadLogic.oobVariants(() -> client.generatePayload().toString());
+        } catch (Exception e) {
+            return issues;
+        }
+        Map<UploadLogic.OobVariant, HttpRequestResponse> sent = new LinkedHashMap<>();
+        for (UploadLogic.OobVariant v : vs) {
+            if (stop) break;
+            HttpRequest r = req.withBody(ByteArray.byteArray(UploadLogic.rebuild(latin1(req.body()), part, v.filename(), v.contentType(), v.content()).getBytes(StandardCharsets.ISO_8859_1)));
+            HttpRequestResponse up = send.apply(r);
+            sent.put(v, up != null ? up : HttpRequestResponse.httpRequestResponse(r, null));
+        }
+        Map<UploadLogic.OobVariant, burp.api.montoya.collaborator.Interaction> seen = new LinkedHashMap<>();
+        for (int attempt = 0; attempt < 4 && seen.size() < sent.size(); attempt++) {
+            Workers.sleep(attempt == 0 ? 1000 : 2000); // parsers often run asynchronously (thumbnailing, import queues)
+            for (UploadLogic.OobVariant v : sent.keySet()) {
+                try {
+                    for (var i : client.getInteractions(burp.api.montoya.collaborator.InteractionFilter.interactionPayloadFilter(v.host()))) {
+                        if (!seen.containsKey(v) || i.type() == burp.api.montoya.collaborator.InteractionType.HTTP) seen.put(v, i);
+                    }
+                } catch (Exception ignored) {
+                    // keep polling the others
+                }
+            }
+        }
+        for (Map.Entry<UploadLogic.OobVariant, HttpRequestResponse> e : sent.entrySet()) {
+            UploadLogic.OobVariant v = e.getKey();
+            var i = seen.get(v);
+            String result = i == null ? "no callback" : (v.xxe() ? "XXE — " : "SSRF — ") + i.type().name() + " interaction from the server";
+            if (table != null) table.add(new Object[]{n.incrementAndGet(), "parser (oob)", v.label(), v.filename(),
+                            e.getValue().response() == null ? 0 : (int) e.getValue().response().statusCode(), e.getValue().response() == null ? "-" : "sent", "-", result},
+                    i == null ? null : v.xxe() ? ResultsTable.RED : ResultsTable.ORANGE, "Upload", e.getValue());
+            if (i != null) issues.add(oobIssue(v, e.getValue(), i));
+        }
+        return issues;
+    }
+
+    static AuditIssue oobIssue(UploadLogic.OobVariant v, HttpRequestResponse up, burp.api.montoya.collaborator.Interaction i) {
+        String who = i.clientIp() == null ? "" : " from " + Issues.code(i.clientIp().getHostAddress());
+        String what = i.type() == burp.api.montoya.collaborator.InteractionType.HTTP ? "an HTTP request" : "a " + i.type().name() + " lookup";
+        if (v.xxe()) {
+            return Issues.issue("XML external entity injection via uploaded file (" + v.label() + ")",
+                    Issues.ul("Uploaded " + Issues.code(v.filename()) + " whose XML declares an external parameter entity pointing at " + Issues.code(v.host()) + ".",
+                            "Burp Collaborator received " + what + who + " for that host: the server <b>parsed the upload with external entities enabled</b>.",
+                            "Next step: point the entity at a DTD you host to exfiltrate local files (out-of-band XXE), or test file:// and internal URLs."),
+                    "Disable DTDs and external entities in every XML parser that handles uploads (SVG, Office documents, XML imports), "
+                            + "or convert uploads with a hardened library before processing them.",
+                    "Servers often parse uploaded files: SVG rasterising, thumbnails, Office document previews, metadata extraction and XML imports. "
+                            + "If the parser resolves external entities, an attacker can read local files and reach internal services (XXE).",
+                    up, AuditIssueSeverity.HIGH, i.type() == burp.api.montoya.collaborator.InteractionType.HTTP ? AuditIssueConfidence.CERTAIN : AuditIssueConfidence.FIRM,
+                    Issues.markRequest(up, v.host()));
+        }
+        return Issues.issue("Server-side request forgery via uploaded SVG (" + v.label() + ")",
+                Issues.ul("Uploaded " + Issues.code(v.filename()) + " that references an external image on " + Issues.code(v.host()) + ".",
+                        "Burp Collaborator received " + what + who + ": the server <b>rendered the SVG and fetched the image</b>.",
+                        "Next step: point the image at internal hosts or cloud metadata endpoints; some renderers also follow file:// links."),
+                "Rasterise SVG uploads with external resource loading disabled, or reject SVG uploads.",
+                "Image processing libraries (ImageMagick, librsvg, headless browsers) fetch resources referenced by an SVG while rendering it, "
+                        + "which lets an attacker make the server send requests (SSRF).",
+                up, AuditIssueSeverity.MEDIUM, AuditIssueConfidence.FIRM, Issues.markRequest(up, v.host()));
     }
 
     private void addRow(Attempt a) {
@@ -304,6 +403,7 @@ public class UploadBreakerExtension implements BurpExtension {
                     if (a.rce()) break;
                 }
             }
+            if (oobBox == null || oobBox.isSelected()) issues.addAll(oob(req, part, r -> Net.send(http, r)));
             return AuditResult.auditResult(issues);
         }
 
@@ -330,8 +430,19 @@ public class UploadBreakerExtension implements BurpExtension {
                 load(rr);
                 Workers.run(api, pool, () -> attack(rr, selectedKinds(), template.getText(), (Integer) delay.getValue()));
             });
+            JMenuItem oobItem = new JMenuItem("Test server-side parsing only (XXE / SSRF via SVG, XML, DOCX, XLSX — Collaborator)");
+            oobItem.addActionListener(e -> {
+                load(rr);
+                Workers.run(api, pool, () -> {
+                    stop = false;
+                    List<AuditIssue> found = oob(rr.request(), part, r -> Net.send(api, r));
+                    for (AuditIssue i : found) try { api.siteMap().add(i); } catch (Exception ignored) { /* Community edition */ }
+                    api.logging().logToOutput("UploadBreaker: " + found.size() + " parser callback(s) for " + rr.request().url());
+                });
+            });
             menu.add(send);
             menu.add(run);
+            menu.add(oobItem);
             return List.of(menu);
         }
     }

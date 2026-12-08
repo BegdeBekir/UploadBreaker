@@ -2,7 +2,7 @@
 
 # UploadBreaker
 
-**File upload bypass tester: 60+ extension, Content-Type, magic-byte, config-file and XSS variants with execution confirmation.**
+**File upload bypass tester: 60+ extension, Content-Type, magic-byte, config-file and XSS variants with execution confirmation, plus XXE / SSRF parser probes.**
 
 [![build](https://github.com/BegdeBekir/UploadBreaker/actions/workflows/build.yml/badge.svg)](https://github.com/BegdeBekir/UploadBreaker/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/BegdeBekir/UploadBreaker?label=release&color=orange)](https://github.com/BegdeBekir/UploadBreaker/releases/latest)
@@ -36,6 +36,7 @@ stored HTML/SVG is checked for inline rendering (stored XSS). Upload locations a
 - **Upload location discovery**: `Location` header, paths in HTML/JSON responses, or your template `https://target/uploads/{filename}`.
 - Results: *EXECUTED*, *Stored XSS*, *stored, served without execution*, *accepted*, *rejected* — colour-coded, with upload **and** retrieval messages.
 - Active scan check with a small, high-signal subset; context menu; stop button; delay.
+- **Server-side parser probes** (new in 1.4): SVG, XML, DOCX and XLSX files with an external entity (**XXE**), and an SVG with an external image (**SSRF** through image processing), each pointing at its own Burp Collaborator host. Thumbnailers, document previews and import jobs that parse the file call back — the issue names the parser family. Runs after the bypass attack, in the active scan and from *Test server-side parsing only*.
 - **XSS via the file name** (new in 1.2): uploads a file whose *name* is an HTML payload and reports it when the confirmation page renders it unencoded.
 - **Reports & saved results** (new in 1.2.1): *Export report…* writes an HTML or Markdown report with the request/response evidence of every finding, and the results tables are saved in the Burp project file, so they are still there after a restart.
 
@@ -46,6 +47,7 @@ Upload Scanner embeds payloads in file metadata; File Upload Traverser tests pat
 - **Extension, content-type, magic-byte, config-file (`.htaccess`, `.user.ini`, `web.config`) and path-traversal variants**, generated from the original request.
 - **Execution confirmation**: the uploaded file is located (response, `Location` or your URL template) and requested; a marker proves code execution.
 - **Stored XSS** via file content and via the file name.
+- **XXE / SSRF parser probes** (SVG, XML, DOCX, XLSX) confirmed with Burp Collaborator.
 
 ## How it works
 
@@ -73,7 +75,7 @@ Upload Scanner embeds payloads in file metadata; File Upload Traverser tests pat
 1. Upload a normal image through the application with Burp proxying.
 2. Right-click the upload request → **UploadBreaker → Send to UploadBreaker** (or **Run all bypasses now**).
 3. If uploads are stored at a predictable place, enter the template, e.g. `https://target.tld/uploads/{filename}`.
-4. Choose families, press **Start attack** and watch for red (**EXECUTED**) and orange (**Stored XSS**) rows.
+4. Choose families, press **Start attack** and watch for red (**EXECUTED**) and orange (**Stored XSS**) rows. With *parser probes* ticked, rows of the *parser (oob)* family show XXE / SSRF callbacks from Burp Collaborator.
 
 > ⚠️ Uploaded test files remain on the target. They only print a marker string, but clean them up (or ask the owner to) after testing.
 
@@ -83,6 +85,7 @@ Upload Scanner embeds payloads in file metadata; File Upload Traverser tests pat
 |---|---|
 | Upload location template | e.g. `https://cdn.target.tld/u/{filename}` |
 | Families | Extension, Content-Type, Magic bytes, Config, Client-side, Traversal, Other languages |
+| Parser probes | XXE / SSRF files checked with Burp Collaborator (default on) |
 | Delay (ms) | Throttle between variants |
 
 Settings are stored with Burp's extension preferences and survive restarts.
@@ -94,6 +97,8 @@ Settings are stored with Burp's extension preferences and survive restarts.
 | File upload leads to code execution (*technique*) | High (Certain) |
 | File upload allows stored XSS (*technique*) | Medium (Firm) |
 | Cross-site scripting via uploaded file name | Medium |
+| XML external entity injection via uploaded file (*SVG / XML / DOCX / XLSX*) | High |
+| Server-side request forgery via uploaded SVG | Medium |
 
 Every issue includes a full description, remediation advice and highlighted request/response evidence.
 
@@ -101,9 +106,9 @@ Every issue includes a full description, remediation advice and highlighted requ
 
 | Capability | Professional | Community |
 |---|:---:|:---:|
-| UploadBreaker tab, context menu, results table | ✅ | ✅ |
-| Automatic (Proxy-driven) analysis | ✅ | ✅ |
-| Scanner checks & issues in the Dashboard / Target tab | ✅ | — |
+| UploadBreaker tab and context-menu actions | ✅ | ✅ |
+| Active scan check (small high-signal bypass set plus parser probes on multipart uploads) | ✅ | — |
+| Issues in the Dashboard / Target tab | ✅ | — |
 
 Every results table has **Export report…** (an HTML or Markdown report with the request/response evidence of each finding) and *Export CSV*. Results are also saved in the Burp project file and restored when Burp or the extension restarts (Community edition only has temporary projects, so export a report to keep them).
 
