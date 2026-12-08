@@ -169,6 +169,13 @@ public class UploadBreakerExtension implements BurpExtension {
         HttpRequestResponse up = send.apply(variantRequest(base, part, v));
         if (up == null || !up.hasResponse()) return new Attempt(v, up, UploadLogic.Outcome.UNCERTAIN, null, null, UploadLogic.Exec.NOT_FOUND, false);
         UploadLogic.Outcome o = UploadLogic.classify(baseStatus, baseBody, up.response().statusCode(), up.response().bodyToString());
+        if (UploadLogic.isFilenameXss(v)) {
+            // The payload lives in the file name: look for it, unencoded, in the page that confirms the upload.
+            boolean reflected = up.response().bodyToString().contains(v.expect());
+            boolean active = UploadLogic.rendersActive(up.response().headerValue("Content-Type"));
+            if (reflected && up.response().statusCode() < 300) o = UploadLogic.Outcome.ACCEPTED; // the page echoes our file name: it took the upload
+            return new Attempt(v, up, o, null, up, reflected ? UploadLogic.Exec.EXECUTED : UploadLogic.Exec.NOT_FOUND, reflected && active);
+        }
         String stored = UploadLogic.storedName(v.filename());
         Set<String> urls = new LinkedHashSet<>();
         String t = UploadLogic.fromTemplate(tmpl, stored);
@@ -256,6 +263,15 @@ public class UploadBreakerExtension implements BurpExtension {
                     Issues.ul("Uploaded " + Issues.code(printable(v.filename())) + " with Content-Type " + Issues.code(String.valueOf(v.contentType())) + " using the <b>" + Text.html(v.label()) + "</b> technique.",
                             "Requesting " + Issues.code(a.location()) + " returned the marker " + Issues.code(v.expect()) + ", which only exists after the server <b>executed</b> the file (the source contains it split in two)."),
                     FIX, BG, a.upload(), AuditIssueSeverity.HIGH, AuditIssueConfidence.CERTAIN, up, got);
+        }
+        if (UploadLogic.isFilenameXss(v)) {
+            return Issues.issue("Cross-site scripting via uploaded file name",
+                    Issues.ul("Uploaded a file named " + Issues.code(printable(v.filename())) + ".",
+                            "The upload response (Content-Type " + Issues.code(String.valueOf(a.upload().response().headerValue("Content-Type")))
+                                    + ") contains the file name without HTML encoding: " + Issues.code(v.expect())
+                                    + ". If file names are also shown in listings, galleries or admin views this is stored XSS."),
+                    "HTML-encode file names wherever they are displayed, and replace user-supplied names with generated ones on the server.",
+                    BG, a.upload(), AuditIssueSeverity.MEDIUM, AuditIssueConfidence.FIRM, Issues.mark(a.upload(), v.filename(), v.expect()));
         }
         return Issues.issue("File upload allows stored XSS (" + v.label() + ")",
                 Issues.ul("Uploaded " + Issues.code(printable(v.filename())) + " (" + Text.html(v.label()) + ").",

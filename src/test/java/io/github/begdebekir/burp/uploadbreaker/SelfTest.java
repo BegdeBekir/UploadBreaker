@@ -77,6 +77,8 @@ public class SelfTest {
         T.eq("not found", UploadLogic.Exec.NOT_FOUND, UploadLogic.execution(php, 404, php.expect()));
         T.check("svg renders", UploadLogic.rendersActive("image/svg+xml"));
         T.check("png does not", !UploadLogic.rendersActive("image/png"));
+        UploadLogic.Variant fx = all.stream().filter(UploadLogic::isFilenameXss).findFirst().orElse(null);
+        T.check("filename XSS variant present", fx != null && fx.filename().contains(fx.expect()) && !fx.filename().contains("\"") && !fx.filename().contains("/"));
         T.done();
     }
 }

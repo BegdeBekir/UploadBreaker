@@ -36,6 +36,7 @@ stored HTML/SVG is checked for inline rendering (stored XSS). Upload locations a
 - **Upload location discovery**: `Location` header, paths in HTML/JSON responses, or your template `https://target/uploads/{filename}`.
 - Results: *EXECUTED*, *Stored XSS*, *stored, served without execution*, *accepted*, *rejected* — colour-coded, with upload **and** retrieval messages.
 - Active scan check with a small, high-signal subset; context menu; stop button; delay.
+- **XSS via the file name** (new in 1.2): uploads a file whose *name* is an HTML payload and reports it when the confirmation page renders it unencoded.
 
 ## How it works
 
@@ -83,6 +84,7 @@ Settings are stored with Burp's extension preferences and survive restarts.
 |---|---|
 | File upload leads to code execution (*technique*) | High (Certain) |
 | File upload allows stored XSS (*technique*) | Medium (Firm) |
+| Cross-site scripting via uploaded file name | Medium |
 
 Every issue includes a full description, remediation advice and highlighted request/response evidence.
 
