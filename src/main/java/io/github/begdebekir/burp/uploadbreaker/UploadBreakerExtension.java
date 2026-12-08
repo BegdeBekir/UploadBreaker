@@ -102,6 +102,7 @@ public class UploadBreakerExtension implements BurpExtension {
         JButton stopB = Ui.button("Stop", e -> stop = true);
         table = new ResultsTable(api, new String[]{"#", "Family", "Technique", "Filename", "Status", "Upload", "Stored at", "Result"},
                 new Class<?>[]{Integer.class, String.class, String.class, String.class, Integer.class, String.class, String.class, String.class});
+        table.persistIn("table");
         table.setColumnWidths(40, 110, 260, 200, 60, 90, 300, 220);
 
         JPanel settings = Ui.stack(
