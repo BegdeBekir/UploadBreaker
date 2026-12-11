@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Maven build for IDEs (IntelliJ IDEA, Eclipse, VS Code) and CI. `mvn package` runs the self-tests and writes target/UploadBreaker.jar -->
+<!-- Maven build for IDEs (IntelliJ IDEA, Eclipse, VS Code) and CI. `mvn package` runs the self-tests and writes target/UploadExposure.jar -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>io.github.begdebekir</groupId>
-    <artifactId>uploadbreaker</artifactId>
-    <version>1.4.0</version>
+    <artifactId>uploadexposure</artifactId>
+    <version>2.0.0</version>
     <packaging>jar</packaging>
-    <name>UploadBreaker</name>
-    <description>File upload restriction bypass and RCE confirmation</description>
-    <url>https://github.com/BegdeBekir/UploadBreaker</url>
+    <name>UploadExposure</name>
+    <description>Audit stored uploads: access control, predictable names, headers, EXIF, signed URLs</description>
+    <url>https://github.com/BegdeBekir/UploadExposure</url>
 
     <licenses>
         <license>
@@ -38,7 +38,7 @@
     </dependencies>
 
     <build>
-        <finalName>UploadBreaker</finalName>
+        <finalName>UploadExposure</finalName>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -65,7 +65,7 @@
                                 <argument>-Djava.awt.headless=true</argument>
                                 <argument>-classpath</argument>
                                 <classpath/>
-                                <argument>io.github.begdebekir.burp.uploadbreaker.SelfTest</argument>
+                                <argument>io.github.begdebekir.burp.uploadexposure.SelfTest</argument>
                             </arguments>
                         </configuration>
                     </execution>

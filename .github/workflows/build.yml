@@ -23,13 +23,13 @@ jobs:
         run: bash build.sh
       - uses: actions/upload-artifact@v5
         with:
-          name: UploadBreaker
-          path: build/UploadBreaker.jar
+          name: UploadExposure
+          path: build/UploadExposure.jar
       - name: Attach JAR to release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${GITHUB_REF_NAME}" build/UploadBreaker.jar --clobber || gh release create "${GITHUB_REF_NAME}" build/UploadBreaker.jar --generate-notes
+        run: gh release upload "${GITHUB_REF_NAME}" build/UploadExposure.jar --clobber || gh release create "${GITHUB_REF_NAME}" build/UploadExposure.jar --generate-notes
 
   maven:
     runs-on: ubuntu-latest
